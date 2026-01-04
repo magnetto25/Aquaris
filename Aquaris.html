@@ -1,0 +1,243 @@
+Para adicionar um Menu Iniciar, precisamos criar uma "camada" (overlay) de interface que cubra o jogo assim que ele carrega. O jogo só começará de fato quando o usuário clicar no botão "Iniciar".
+
+Abaixo está o código completo e corrigido, com o novo menu estilizado:
+
+HTML
+
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Aquaris: O Resgate</title>
+    <style>
+        * { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; touch-action: none; position: fixed; width: 100%; height: 100%; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        
+        /* Estilo do Menu Iniciar */
+        #start-menu {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #004e92 0%, #000428 100%);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 100; color: white; text-align: center;
+        }
+        #start-menu h1 { font-size: 3em; margin-bottom: 10px; text-shadow: 0 0 20px #00d4ff; }
+        #start-menu p { font-size: 1.2em; margin-bottom: 30px; opacity: 0.8; max-width: 80%; }
+        .play-button {
+            padding: 15px 50px; font-size: 1.5em; background: #00d4ff; color: #000;
+            border: none; border-radius: 50px; font-weight: bold; cursor: pointer;
+            box-shadow: 0 0 15px #00d4ff; transition: transform 0.2s;
+        }
+        .play-button:active { transform: scale(0.9); }
+
+        #ui {
+            position: absolute; top: 20px; left: 20px; right: 20px; color: white;
+            pointer-events: none; z-index: 10; display: none; justify-content: space-between;
+        }
+        .stats { background: rgba(0,0,0,0.7); padding: 10px; border-radius: 10px; }
+        .bar-container { width: 100px; height: 12px; border: 1px solid white; margin-top: 5px; background: #222; }
+        #oxigenio-bar { width: 100%; height: 100%; background: #00d4ff; }
+
+        .touch-controls {
+            position: absolute; bottom: 50px; width: 100%;
+            display: none; justify-content: space-between; padding: 0 40px;
+            box-sizing: border-box; z-index: 20;
+        }
+        .control-group { display: flex; gap: 20px; pointer-events: auto; }
+        .btn {
+            width: 75px; height: 75px; background: rgba(255,255,255,0.1);
+            border: 3px solid rgba(255,255,255,0.3); border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            color: white; font-size: 32px; font-weight: bold;
+        }
+        #phase-announcer {
+            position: absolute; top: 35%; width: 100%; text-align: center;
+            color: #ff3333; font-size: 2em; font-weight: bold; display: none; z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-menu">
+        <h1>AQUARIS</h1>
+        <p>Sobreviva 2 minutos até o resgate chegar.<br>Colete bolhas de ar e fuja dos predadores.</p>
+        <button class="play-button" onclick="startGame()">INICIAR RESGATE</button>
+    </div>
+
+    <div id="ui">
+        <div class="stats">RESGATE: <span id="timer">02:00</span></div>
+        <div class="stats">AR <div class="bar-container"><div id="oxigenio-bar"></div></div></div>
+    </div>
+
+    <div id="phase-announcer"></div>
+
+    <div class="touch-controls" id="controls">
+        <div class="control-group">
+            <div class="btn" id="btn-left">←</div>
+            <div class="btn" id="btn-right">→</div>
+        </div>
+        <div class="control-group">
+            <div class="btn" id="btn-up">↑</div>
+            <div class="btn" id="btn-down">↓</div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const o2Bar = document.getElementById('oxigenio-bar');
+        const timerEl = document.getElementById('timer');
+        const announcer = document.getElementById('phase-announcer');
+        const menu = document.getElementById('start-menu');
+        const ui = document.getElementById('ui');
+        const controls = document.getElementById('controls');
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let player = { x: canvas.width/2, y: canvas.height/2, size: 18, speed: 6, o2: 100 };
+        let bubbles = [];
+        let predators = [];
+        let activeKeys = {};
+        let gameTime = 120;
+        let phase = 1;
+        let gameOver = false;
+        let gameRunning = false;
+
+        // Iniciar o Jogo
+        function startGame() {
+            menu.style.display = 'none';
+            ui.style.display = 'flex';
+            controls.style.display = 'flex';
+            gameRunning = true;
+            
+            // Iniciar Cronômetro
+            const timerInterval = setInterval(() => {
+                if (!gameRunning || gameOver) return;
+                gameTime--;
+                let mins = Math.floor(gameTime / 60);
+                let secs = gameTime % 60;
+                timerEl.innerText = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+                if (gameTime === 90) announce("FASE 2: CORRENTEZA", 2);
+                if (gameTime === 60) announce("FASE 3: PREDADORES", 3);
+                if (gameTime === 30) announce("FASE FINAL: ESCURIDÃO", 4);
+                if (gameTime <= 0) endGame("VOCÊ VENCEU! O resgate chegou.");
+            }, 1000);
+        }
+
+        // Configuração de controles
+        const setupBtn = (id, key) => {
+            const el = document.getElementById(id);
+            const start = (e) => { e.preventDefault(); activeKeys[key] = true; };
+            const end = (e) => { e.preventDefault(); activeKeys[key] = false; };
+            el.addEventListener('touchstart', start, {passive: false});
+            el.addEventListener('touchend', end, {passive: false});
+            el.addEventListener('mousedown', start);
+            el.addEventListener('mouseup', end);
+        };
+        setupBtn('btn-up', 'up'); setupBtn('btn-down', 'down');
+        setupBtn('btn-left', 'left'); setupBtn('btn-right', 'right');
+
+        window.addEventListener('keydown', e => {
+            const k = e.key.toLowerCase();
+            if(k === 'arrowup' || k === 'w') activeKeys['up'] = true;
+            if(k === 'arrowdown' || k === 's') activeKeys['down'] = true;
+            if(k === 'arrowleft' || k === 'a') activeKeys['left'] = true;
+            if(k === 'arrowright' || k === 'd') activeKeys['right'] = true;
+        });
+        window.addEventListener('keyup', e => {
+            const k = e.key.toLowerCase();
+            if(k === 'arrowup' || k === 'w') activeKeys['up'] = false;
+            if(k === 'arrowdown' || k === 's') activeKeys['down'] = false;
+            if(k === 'arrowleft' || k === 'a') activeKeys['left'] = false;
+            if(k === 'arrowright' || k === 'd') activeKeys['right'] = false;
+        });
+
+        function announce(msg, lvl) {
+            phase = lvl;
+            announcer.innerText = msg;
+            announcer.style.display = 'block';
+            setTimeout(() => announcer.style.display = 'none', 3000);
+        }
+
+        function endGame(msg) {
+            gameOver = true;
+            gameRunning = false;
+            alert(msg);
+            location.reload();
+        }
+
+        function update() {
+            if (!gameRunning || gameOver) return;
+
+            if (activeKeys['up']) player.y -= player.speed;
+            if (activeKeys['down']) player.y += player.speed;
+            if (activeKeys['left']) player.x -= player.speed;
+            if (activeKeys['right']) player.x += player.speed;
+
+            if (phase >= 2) player.x -= 1.5; 
+            player.o2 -= (phase * 0.04) + 0.06;
+
+            if (player.o2 <= 0) endGame("GAME OVER: O oxigênio acabou!");
+
+            player.x = Math.max(player.size, Math.min(canvas.width - player.size, player.x));
+            player.y = Math.max(player.size, Math.min(canvas.height - player.size, player.y));
+
+            if (Math.random() < 0.03) bubbles.push({x: Math.random()*canvas.width, y: canvas.height+20, s: 12});
+            bubbles.forEach((b, i) => {
+                b.y -= 2.5;
+                if (Math.hypot(player.x - b.x, player.y - b.y) < player.size + b.s) {
+                    player.o2 = Math.min(100, player.o2 + 15);
+                    bubbles.splice(i, 1);
+                }
+            });
+
+            if (phase >= 3 && Math.random() < 0.02) predators.push({x: -50, y: Math.random()*canvas.height, spd: 5});
+            predators.forEach((p, i) => {
+                p.x += p.spd;
+                if (Math.hypot(player.x - p.x, player.y - p.y) < player.size + 15) {
+                    player.o2 -= 20;
+                    predators.splice(i, 1);
+                }
+            });
+
+            o2Bar.style.width = player.o2 + "%";
+        }
+
+        function draw() {
+            ctx.fillStyle = `rgb(0, ${15 - phase*2}, ${40 - phase*8})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (!gameRunning) {
+                // Efeito de fundo parado no menu
+                requestAnimationFrame(draw);
+                return;
+            }
+
+            ctx.shadowBlur = 15; ctx.shadowColor = "#00d4ff";
+            ctx.fillStyle = "white";
+            ctx.beginPath(); ctx.arc(player.x, player.y, player.size, 0, Math.PI*2); ctx.fill();
+            ctx.shadowBlur = 0;
+
+            ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+            bubbles.forEach(b => { ctx.beginPath(); ctx.arc(b.x, b.y, b.s, 0, Math.PI*2); ctx.fill(); });
+
+            ctx.fillStyle = "#ff4444";
+            predators.forEach(p => {
+                ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 25, p.y - 12); ctx.lineTo(p.x - 25, p.y + 12); ctx.fill();
+            });
+
+            requestAnimationFrame(() => { update(); draw(); });
+        }
+        draw();
+    </script>
+</body>
+</html>
